@@ -2,6 +2,7 @@ const { Modal, Notice, Platform, Plugin } = require("obsidian");
 
 const profileHash = "7ef062693114270513166fe76ff127171fbd6f4f72ce74f26c3f90707aee5b8d";
 const profileParts = 23;
+const folderIconsHash = "f6f0fd666f611cada2307ceb816ed7082211a37f139acc62eb344576e5955ebd";
 const snippetsHash = "a3290c202c840b6b740188b25412af7dca94123b1de316049605deff5cd69af2";
 
 class ApplyModal extends Modal {
@@ -13,7 +14,7 @@ class ApplyModal extends Modal {
   onOpen() {
     this.contentEl.createEl("h2", { text: "Apply vault setup?" });
     this.contentEl.createEl("p", {
-      text: "Install the pc-omarchy theme, CSS snippets, and compatible community plugins. Existing files with different contents will be preserved.",
+      text: "Install the pc-omarchy theme, CSS snippets, folder icons, and compatible community plugins. Existing files with different contents will be preserved.",
     });
     const button = this.contentEl.createEl("button", { text: "Install" });
     button.onclick = async () => {
@@ -72,7 +73,20 @@ module.exports = class VaultSetup extends Plugin {
       files: {[`${name}.css`]: css},
       snippetEnabled: enabled,
     }));
-    const sets = [profile.theme, ...profile.plugins.filter(plugin => !Platform.isMobile || !plugin.desktopOnly), ...snippets];
+    const iconNote = vault.getAbstractFileByPath("Vault Setup Profile/Folder Icons.md");
+    if (!iconNote || iconNote.extension !== "md") throw new Error("Wait for YAOS to sync the folder icons profile.");
+    const iconPayload = (await vault.read(iconNote)).trim();
+    if (iconPayload.length > 10_000) throw new Error("Invalid folder icons profile.");
+    const iconHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(iconPayload));
+    const iconHex = Array.from(new Uint8Array(iconHash), byte => byte.toString(16).padStart(2, "0")).join("");
+    if (iconHex !== folderIconsHash) throw new Error("Folder icons do not match the trusted pc-omarchy export.");
+    const folderIcons = JSON.parse(iconPayload);
+    const iconAsset = {
+      name: "Tabler microphone icon",
+      folder: "icons/tabler-icons",
+      files: {"Microphone2.svg": folderIcons.microphoneIcon},
+    };
+    const sets = [profile.theme, ...profile.plugins.filter(plugin => !Platform.isMobile || !plugin.desktopOnly), ...snippets, iconAsset];
     const missing = [];
     const skipped = [];
     for (const set of sets) {
@@ -100,6 +114,15 @@ module.exports = class VaultSetup extends Plugin {
       for (const { path, bytes } of additions) await vault.adapter.writeBinary(path, bytes.buffer);
     }
 
+    const iconizeFolder = `${vault.configDir}/plugins/obsidian-icon-folder`;
+    const iconizePath = `${iconizeFolder}/data.json`;
+    if (await vault.adapter.exists(`${iconizeFolder}/manifest.json`)) {
+      const current = await vault.adapter.exists(iconizePath)
+        ? JSON.parse(await vault.adapter.read(iconizePath))
+        : {};
+      await vault.adapter.write(iconizePath, JSON.stringify({...folderIcons.assignments, ...current}, null, 2));
+    }
+
     await this.app.plugins.loadManifests();
     for (const { set } of missing) {
       if (set.id) await this.app.plugins.enablePluginAndSave(set.id);
@@ -109,6 +132,6 @@ module.exports = class VaultSetup extends Plugin {
     for (const { set } of missing) {
       if (set.snippetEnabled !== undefined) this.app.customCss.setCssEnabledStatus(set.name, set.snippetEnabled);
     }
-    new Notice(skipped.length ? `Applied setup. Left existing versions of ${skipped.join(", ")} alone.` : "Vault setup applied.", 8000);
+    new Notice(skipped.length ? `Applied setup. Left existing versions of ${skipped.join(", ")} alone. Reopen Obsidian to refresh folder icons.` : "Vault setup applied. Reopen Obsidian to refresh folder icons.", 8000);
   }
 };

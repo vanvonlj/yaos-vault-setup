@@ -1,9 +1,9 @@
 {
   "id": "yaos-vault-setup",
   "name": "YAOS Vault Setup",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "minAppVersion": "1.5.0",
-  "description": "Applies a pinned theme, plugin, and CSS snippet profile delivered by YAOS.",
+  "description": "Applies a pinned theme, plugins, CSS snippets, and folder icons delivered by YAOS.",
   "author": "Lucas",
   "isDesktopOnly": false
 }
