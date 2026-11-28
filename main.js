@@ -2,6 +2,7 @@ const { Modal, Notice, Platform, Plugin } = require("obsidian");
 
 const profileHash = "7ef062693114270513166fe76ff127171fbd6f4f72ce74f26c3f90707aee5b8d";
 const profileParts = 23;
+const snippetsHash = "a3290c202c840b6b740188b25412af7dca94123b1de316049605deff5cd69af2";
 
 class ApplyModal extends Modal {
   constructor(app, apply) {
@@ -12,7 +13,7 @@ class ApplyModal extends Modal {
   onOpen() {
     this.contentEl.createEl("h2", { text: "Apply vault setup?" });
     this.contentEl.createEl("p", {
-      text: "Install the pc-omarchy theme and compatible community plugins. Existing files with different contents will be preserved.",
+      text: "Install the pc-omarchy theme, CSS snippets, and compatible community plugins. Existing files with different contents will be preserved.",
     });
     const button = this.contentEl.createEl("button", { text: "Install" });
     button.onclick = async () => {
@@ -57,7 +58,21 @@ module.exports = class VaultSetup extends Plugin {
     const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
     const profile = await new Response(stream).json();
 
-    const sets = [profile.theme, ...profile.plugins.filter(plugin => !Platform.isMobile || !plugin.desktopOnly)];
+    const snippetsNote = vault.getAbstractFileByPath("Vault Setup Profile/CSS Snippets.md");
+    if (!snippetsNote || snippetsNote.extension !== "md") throw new Error("Wait for YAOS to sync the CSS snippets profile.");
+    const snippetsPayload = (await vault.read(snippetsNote)).trim();
+    if (snippetsPayload.length > 1_000_000) throw new Error("Invalid CSS snippets profile.");
+    const snippetsDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snippetsPayload));
+    const snippetsHex = Array.from(new Uint8Array(snippetsDigest), byte => byte.toString(16).padStart(2, "0")).join("");
+    if (snippetsHex !== snippetsHash) throw new Error("CSS snippets do not match the trusted pc-omarchy export.");
+
+    const snippets = JSON.parse(snippetsPayload).map(({name, enabled, css}) => ({
+      name,
+      folder: "snippets",
+      files: {[`${name}.css`]: css},
+      snippetEnabled: enabled,
+    }));
+    const sets = [profile.theme, ...profile.plugins.filter(plugin => !Platform.isMobile || !plugin.desktopOnly), ...snippets];
     const missing = [];
     const skipped = [];
     for (const set of sets) {
@@ -90,6 +105,10 @@ module.exports = class VaultSetup extends Plugin {
       if (set.id) await this.app.plugins.enablePluginAndSave(set.id);
     }
     if (!skipped.includes(profile.theme.name)) await this.app.customCss.setTheme(profile.theme.name);
+    await this.app.customCss.loadSnippets();
+    for (const { set } of missing) {
+      if (set.snippetEnabled !== undefined) this.app.customCss.setCssEnabledStatus(set.name, set.snippetEnabled);
+    }
     new Notice(skipped.length ? `Applied setup. Left existing versions of ${skipped.join(", ")} alone.` : "Vault setup applied.", 8000);
   }
 };
