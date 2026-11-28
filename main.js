@@ -81,12 +81,7 @@ module.exports = class VaultSetup extends Plugin {
     const iconHex = Array.from(new Uint8Array(iconHash), byte => byte.toString(16).padStart(2, "0")).join("");
     if (iconHex !== folderIconsHash) throw new Error("Folder icons do not match the trusted pc-omarchy export.");
     const folderIcons = JSON.parse(iconPayload);
-    const iconAsset = {
-      name: "Tabler microphone icon",
-      folder: "icons/tabler-icons",
-      files: {"Microphone2.svg": folderIcons.microphoneIcon},
-    };
-    const sets = [profile.theme, ...profile.plugins.filter(plugin => !Platform.isMobile || !plugin.desktopOnly), ...snippets, iconAsset];
+    const sets = [profile.theme, ...profile.plugins.filter(plugin => !Platform.isMobile || !plugin.desktopOnly), ...snippets];
     const missing = [];
     const skipped = [];
     for (const set of sets) {
@@ -120,7 +115,9 @@ module.exports = class VaultSetup extends Plugin {
       const current = await vault.adapter.exists(iconizePath)
         ? JSON.parse(await vault.adapter.read(iconizePath))
         : {};
-      await vault.adapter.write(iconizePath, JSON.stringify({...folderIcons.assignments, ...current}, null, 2));
+      const merged = {...folderIcons.assignments, ...current};
+      if (merged.Pocket === "TiMicrophone2") merged.Pocket = "LiMic";
+      await vault.adapter.write(iconizePath, JSON.stringify(merged, null, 2));
     }
 
     await this.app.plugins.loadManifests();
