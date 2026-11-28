@@ -32,6 +32,10 @@ class ApplyModal extends Modal {
 
 module.exports = class VaultSetup extends Plugin {
   onload() {
+    const style = document.createElement("style");
+    style.textContent = '.nav-folder:has(> .nav-folder-title[data-path="Vault Setup Profile"]) { display: none; }';
+    document.head.appendChild(style);
+    this.register(() => style.remove());
     this.addCommand({
       id: "apply",
       name: "Apply vault setup",
@@ -109,20 +113,37 @@ module.exports = class VaultSetup extends Plugin {
       for (const { path, bytes } of additions) await vault.adapter.writeBinary(path, bytes.buffer);
     }
 
-    const iconizeFolder = `${vault.configDir}/plugins/obsidian-icon-folder`;
+    const iconizeId = "obsidian-icon-folder";
+    const iconizeFolder = `${vault.configDir}/plugins/${iconizeId}`;
     const iconizePath = `${iconizeFolder}/data.json`;
+    const plugins = this.app.plugins;
+    let restartIconize = false;
     if (await vault.adapter.exists(`${iconizeFolder}/manifest.json`)) {
-      const current = await vault.adapter.exists(iconizePath)
+      const activeIconize = plugins.plugins?.[iconizeId];
+      const current = activeIconize?.getData?.() ?? (await vault.adapter.exists(iconizePath)
         ? JSON.parse(await vault.adapter.read(iconizePath))
-        : {};
-      const merged = {...folderIcons.assignments, ...current};
+        : {});
+      const merged = {...folderIcons.assignments, ...current, settings: current.settings ?? {}};
       if (merged.Pocket === "TiMicrophone2") merged.Pocket = "LiMic";
-      await vault.adapter.write(iconizePath, JSON.stringify(merged, null, 2));
+      if (merged.Pocket?.iconName === "TiMicrophone2") {
+        merged.Pocket = {...merged.Pocket, iconName: "LiMic"};
+      }
+      if (Object.keys(merged).some(key => merged[key] !== current[key])) {
+        if (activeIconize) {
+          await plugins.disablePlugin(iconizeId);
+          restartIconize = true;
+        }
+        try {
+          await vault.adapter.write(iconizePath, JSON.stringify(merged, null, 2));
+        } finally {
+          if (restartIconize) await plugins.enablePlugin(iconizeId);
+        }
+      }
     }
 
-    await this.app.plugins.loadManifests();
+    await plugins.loadManifests();
     for (const { set } of missing) {
-      if (set.id) await this.app.plugins.enablePluginAndSave(set.id);
+      if (set.id && !(set.id === iconizeId && restartIconize)) await plugins.enablePluginAndSave(set.id);
     }
     if (!skipped.includes(profile.theme.name)) await this.app.customCss.setTheme(profile.theme.name);
     await this.app.customCss.loadSnippets();
